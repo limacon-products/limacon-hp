@@ -20,11 +20,23 @@
  *        CLIENT_SECRET     … Entra: クライアントシークレットの「値」
  *        RECAPTCHA_SECRET  … reCAPTCHA v3 の Secret Key
  *
- *  ■ デプロイ:
+ *  ■ デプロイ（初回）:
  *      デプロイ → 新しいデプロイ → 種類「ウェブアプリ」
  *        次のユーザーとして実行: 自分(info@limacon.co.jp)
  *        アクセスできるユーザー: 全員  ★必須(CORS回避)
  *      → 発行された Web App URL を contact.html の GAS_ENDPOINT に設定
+ *
+ *  ■ このファイルを直したとき（更新）:
+ *      GAS に貼り直して保存 → デプロイを管理 → 既存デプロイの編集(鉛筆)
+ *      → バージョン「新バージョン」→ デプロイ（URL は変わらない）
+ *      ★「新しいデプロイ」で URL を変えた場合は、古いデプロイを必ずアーカイブする
+ *        （古い URL は古いコードのまま動き続け、対策をすり抜けられる）
+ *
+ *  ■ 悪用対策（2026-12 追加）:
+ *      このフォームは「入力されたアドレス宛に自動返信する」ため、対策が無いと
+ *      第三者あての迷惑メール送信に使われうる。CONFIG の下記で歯止めをかける。
+ *        RECAPTCHA_HOSTNAMES / MAX_BODY_CHARS / MAX_LEN /
+ *        ECHO_MESSAGE_IN_THANKYOU / RATE_LIMIT_*
  *
  *  ============================================================================
  */
@@ -46,7 +58,15 @@ var CONFIG = {
   RECAPTCHA_MIN_SCORE: 0.5,    // このスコア未満は弾く（0.0〜1.0）
   RECAPTCHA_ACTION:    'contact_submit', // フロントの grecaptcha.execute の action と一致させる
 
-  ENABLE_THANKYOU: true        // 送信者へのサンキューメールを送るか
+  ENABLE_THANKYOU: true,       // 送信者へのサンキューメールを送るか
+
+  /* ── 悪用対策 ── */
+  RECAPTCHA_HOSTNAMES: ['limacon.co.jp', 'www.limacon.co.jp'], // このサイトで発行されたトークンだけ通す
+  MAX_BODY_CHARS: 20000,       // 受け付ける POST 本文の上限（文字数）
+  MAX_LEN: { category: 40, name: 60, company: 100, email: 254, tel: 30, message: 4000 }, // contact.html の maxlength と揃える
+  ECHO_MESSAGE_IN_THANKYOU: false, // サンキューメールに「お問い合わせ内容」を載せるか（false 推奨）
+  RATE_LIMIT_TOTAL_PER_HOUR: 30,     // フォーム全体の 1 時間あたり送信上限
+  RATE_LIMIT_PER_EMAIL_PER_HOUR: 3   // 同じメールアドレスの 1 時間あたり送信上限
 };
 
 /* ===== Graph 定数 ===== */
@@ -60,26 +80,36 @@ var RECAPTCHA_VERIFY_URL = 'https://www.google.com/recaptcha/api/siteverify';
 
 function doPost(e) {
   try {
-    var data = parsePayload_(e);
+    var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    if (raw.length > CONFIG.MAX_BODY_CHARS) {
+      return reject_('invalid', 'body too large: ' + raw.length);
+    }
+    var data = parsePayload_(raw);
 
-    // 1) reCAPTCHA 検証
+    // 1) 入力チェック（必須・文字数・形式・URL）
+    var v = validate_(data);
+    if (!v.ok) {
+      return reject_('invalid', v.detail);
+    }
+
+    // 2) reCAPTCHA 検証
     if (CONFIG.ENABLE_RECAPTCHA) {
-      var rc = verifyRecaptcha_(data.token, data.remoteip);
+      var rc = verifyRecaptcha_(data.token);
       if (!rc.ok) {
-        return jsonOut_({ ok: false, error: 'recaptcha', detail: rc.detail });
+        return reject_('recaptcha', rc.detail);
       }
     }
 
-    // 2) 必須項目チェック
-    var v = validate_(data);
-    if (!v.ok) {
-      return jsonOut_({ ok: false, error: 'validation', detail: v.detail });
+    // 3) 送信回数の上限（全体 / 同じメールアドレス）
+    var limited = checkRateLimit_(data.email);
+    if (limited) {
+      return reject_('rate', limited);
     }
 
-    // 3) Graph トークン取得
+    // 4) Graph トークン取得
     var token = getGraphToken_();
 
-    // 4) 社内通知メール送信
+    // 5) 社内通知メール送信
     sendMailViaGraph_(token, {
       to:      CONFIG.TO_EMAIL,
       subject: CONFIG.SUBJECT_PREFIX + buildSubject_(data),
@@ -87,23 +117,35 @@ function doPost(e) {
       replyTo: data.email
     });
 
-    // 5) サンキューメール送信（任意）
+    // 6) サンキューメール送信（任意）
     if (CONFIG.ENABLE_THANKYOU && data.email) {
-      sendMailViaGraph_(token, {
-        to:      data.email,
-        subject: CONFIG.THANKYOU_SUBJECT,
-        body:    buildThankYouBody_(data),
-        replyTo: CONFIG.TO_EMAIL
-      });
+      try {
+        sendMailViaGraph_(token, {
+          to:      data.email,
+          subject: CONFIG.THANKYOU_SUBJECT,
+          body:    buildThankYouBody_(data),
+          replyTo: CONFIG.TO_EMAIL
+        });
+      } catch (tyErr) {
+        // 社内通知は届いているので、サンキュー失敗は成功扱い（再送で通知が二重になるのを防ぐ）
+        Logger.log('thank-you mail failed: ' + tyErr);
+      }
     }
 
     return jsonOut_({ ok: true });
 
   } catch (err) {
-    // 失敗詳細はGASの実行ログにのみ残す（ユーザーには汎用エラー）
+    // 失敗詳細はGASの実行ログにのみ残す（Microsoft 側の応答文などを外へ返さない）
     Logger.log('doPost error: ' + (err && err.stack ? err.stack : err));
-    return jsonOut_({ ok: false, error: 'server', detail: String(err) });
+    return jsonOut_({ ok: false, error: 'server' });
   }
+}
+
+// 拒否の応答。外へ返すのは分類（invalid / recaptcha / rate）だけで、
+// 詳しい理由は GAS の実行ログにだけ残す
+function reject_(code, detail) {
+  Logger.log('reject ' + code + ': ' + detail);
+  return jsonOut_({ ok: false, error: code });
 }
 
 // 動作確認用（ブラウザでURLを直接開くと表示される）
@@ -115,56 +157,111 @@ function doGet(e) {
  *  入力処理
  * ========================================================================== */
 
-function parsePayload_(e) {
-  var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+function parsePayload_(raw) {
   var obj;
   try { obj = JSON.parse(raw); } catch (x) { obj = {}; }
+  if (!obj || typeof obj !== 'object') obj = {};
   return {
-    category: trim_(obj.category),
-    name:     trim_(obj.name),
-    company:  trim_(obj.company),
-    email:    trim_(obj.email),
-    tel:      trim_(obj.tel),
-    message:  trim_(obj.message),
+    category: oneLine_(obj.category),
+    name:     oneLine_(obj.name),
+    company:  oneLine_(obj.company),
+    email:    oneLine_(obj.email),
+    tel:      oneLine_(obj.tel),
+    message:  str_(obj.message).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim(),
     agree:    obj.agree === true || obj.agree === 'true',
-    token:    trim_(obj.token),
-    remoteip: trim_(obj.remoteip)
+    token:    str_(obj.token).slice(0, 4000)
   };
 }
 
 function validate_(d) {
   if (!d.name)    return { ok: false, detail: 'name required' };
-  if (!d.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email))
-                  return { ok: false, detail: 'email invalid' };
+  if (!d.email)   return { ok: false, detail: 'email required' };
   if (!d.message) return { ok: false, detail: 'message required' };
   if (!d.agree)   return { ok: false, detail: 'agreement required' };
+
+  // 文字数の上限
+  for (var k in CONFIG.MAX_LEN) {
+    if (d[k].length > CONFIG.MAX_LEN[k])
+      return { ok: false, detail: 'too long: ' + k + ' (' + d[k].length + ')' };
+  }
+
+  // メールアドレスの形式
+  if (!/^[^\s@<>(),;:"\\]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(d.email))
+    return { ok: false, detail: 'email invalid' };
+
+  // 1 行項目（サンキューメールにも載る）に URL を書かせない
+  var oneLineKeys = ['category', 'name', 'company', 'tel'];
+  for (var i = 0; i < oneLineKeys.length; i++) {
+    if (looksLikeUrl_(d[oneLineKeys[i]]))
+      return { ok: false, detail: 'url in ' + oneLineKeys[i] };
+  }
+
+  // 簡易スパム対策: 本文に URL が 3 つ以上あれば拒否
+  if ((d.message.match(/https?:\/\//gi) || []).length >= 3)
+    return { ok: false, detail: 'too many URLs' };
+
   return { ok: true };
+}
+
+function looksLikeUrl_(v) {
+  return /https?:|:\/\/|www\./i.test(v);
+}
+
+/* ============================================================================
+ *  送信回数の上限
+ *  超えていたら理由の文字列、問題なければ '' を返す。
+ *  CacheService の 1 時間カウンタ（厳密ではないが、大量送信の歯止めには十分）
+ * ========================================================================== */
+
+function checkRateLimit_(email) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(5000);
+  } catch (x) {
+    return 'lock timeout';
+  }
+  try {
+    var cache = CacheService.getScriptCache();
+    var hour = Math.floor(Date.now() / 3600000);
+    var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, email.toLowerCase());
+    var mailKey = 'rl_m_' + hour + '_' + Utilities.base64EncodeWebSafe(digest).slice(0, 24);
+    var totalKey = 'rl_t_' + hour;
+    var total = parseInt(cache.get(totalKey) || '0', 10);
+    var perMail = parseInt(cache.get(mailKey) || '0', 10);
+    if (total >= CONFIG.RATE_LIMIT_TOTAL_PER_HOUR) return 'total limit (' + total + ')';
+    if (perMail >= CONFIG.RATE_LIMIT_PER_EMAIL_PER_HOUR) return 'per-email limit (' + perMail + ')';
+    cache.put(totalKey, String(total + 1), 3700);
+    cache.put(mailKey, String(perMail + 1), 3700);
+    return '';
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ============================================================================
  *  reCAPTCHA v3 検証
  * ========================================================================== */
 
-function verifyRecaptcha_(token, remoteip) {
+function verifyRecaptcha_(token) {
   if (!token) return { ok: false, detail: 'no token' };
   var secret = prop_('RECAPTCHA_SECRET');
   if (!secret) throw new Error('RECAPTCHA_SECRET not set in script properties');
 
-  var params = { secret: secret, response: token };
-  if (remoteip) params.remoteip = remoteip;
-
   var res = UrlFetchApp.fetch(RECAPTCHA_VERIFY_URL, {
     method: 'post',
-    payload: params,
+    payload: { secret: secret, response: token },
     muteHttpExceptions: true
   });
+  if (res.getResponseCode() !== 200) return { ok: false, detail: 'siteverify HTTP ' + res.getResponseCode() };
   var body = JSON.parse(res.getContentText() || '{}');
 
   if (!body.success) return { ok: false, detail: 'verify failed: ' + JSON.stringify(body['error-codes'] || []) };
-  if (typeof body.score === 'number' && body.score < CONFIG.RECAPTCHA_MIN_SCORE)
-    return { ok: false, detail: 'low score: ' + body.score };
-  if (CONFIG.RECAPTCHA_ACTION && body.action && body.action !== CONFIG.RECAPTCHA_ACTION)
+  if (body.action !== CONFIG.RECAPTCHA_ACTION)
     return { ok: false, detail: 'action mismatch: ' + body.action };
+  if (CONFIG.RECAPTCHA_HOSTNAMES.indexOf(body.hostname) === -1)
+    return { ok: false, detail: 'hostname mismatch: ' + body.hostname };
+  if (typeof body.score !== 'number' || body.score < CONFIG.RECAPTCHA_MIN_SCORE)
+    return { ok: false, detail: 'low score: ' + body.score };
 
   return { ok: true, score: body.score };
 }
@@ -260,7 +357,7 @@ function buildThankYouBody_(d) {
     d.name + ' 様',
     '',
     'この度は' + CONFIG.COMPANY_NAME + 'へお問い合わせいただき、誠にありがとうございます。',
-    '以下の内容でお問い合わせを受け付けました。',
+    'お問い合わせを受け付けました。',
     '担当者より' + CONFIG.REPLY_DEADLINE + 'にご返信いたしますので、今しばらくお待ちください。',
     '',
     '──────────────────────────────',
@@ -270,7 +367,10 @@ function buildThankYouBody_(d) {
     '■ メールアドレス: ' + d.email,
     '■ 電話番号      : ' + (d.tel || '（未入力）'),
     '■ お問い合わせ内容:',
-    d.message,
+    // 本文をそのまま載せると、他人のアドレス宛に好きな文章を送らせる手口に使われるため既定では載せない
+    CONFIG.ECHO_MESSAGE_IN_THANKYOU
+      ? d.message
+      : '（フォームにご入力いただいた内容で承りました。\n　安全のため、このメールには記載しておりません）',
     '──────────────────────────────',
     '',
     '※ ' + CONFIG.REPLY_DEADLINE + 'を過ぎても返信がない場合は、お手数ですが',
@@ -292,8 +392,13 @@ function prop_(key) {
   return PropertiesService.getScriptProperties().getProperty(key);
 }
 
-function trim_(s) {
-  return (s == null) ? '' : String(s).trim();
+function str_(v) {
+  return (v == null) ? '' : String(v);
+}
+
+// 1 行項目は改行・制御文字を空白に置き換える（メールの件名や宛名行に改行を差し込ませない）
+function oneLine_(v) {
+  return str_(v).replace(/[\u0000-\u001F\u007F\u2028\u2029]+/g, ' ').trim();
 }
 
 function jsonOut_(obj) {
