@@ -17,6 +17,8 @@ DesignCode で再生成すると、この手書き部分が出力に含まれず
 デザイン（見た目・SP対応・ダークモード等）を DesignCode で更新すること自体は問題ありません。
 **再生成のたびに、以下の4箇所を再追記すればフォームは復活します。**
 
+> 🔒 再生成では `<head>` の**セキュリティ用の 3 行**も消えます（全ページ共通）。あわせて `SECURITY_HEADERS.md` の手順で入れ直してください。
+
 ---
 
 ## 復旧に使う値（公開してOK・コードに書いてよい）
@@ -54,18 +56,19 @@ DesignCode で再生成すると、この手書き部分が出力に含まれず
 </script>
 ```
 
-### ② フォーム各入力に `name` 属性を追加
+### ② フォーム各入力に `name` 属性と `maxlength` を追加
 
-DesignCode 生成版には `name` 属性が付きません。以下のように追記します：
+DesignCode 生成版には `name` 属性が付きません。以下のように追記します
+（`maxlength` は GAS 側 `CONFIG.MAX_LEN` と同じ値。変えるときは両方直す）：
 
 | 要素 | 追記する属性 |
 |---|---|
 | 種別の `<select>` | `name="category"`（先頭optionは `<option value="">選択してください</option>`） |
-| お名前の `<input type="text" placeholder="Your Name">` | `name="name"` |
-| 会社名の `<input type="text" placeholder="Company">` | `name="company"` |
-| メールの `<input type="email">` | `name="email"` |
-| 電話の `<input type="tel">` | `name="tel"` |
-| 内容の `<textarea>` | `name="message"` |
+| お名前の `<input type="text" placeholder="Your Name">` | `name="name" maxlength="60"` |
+| 会社名の `<input type="text" placeholder="Company">` | `name="company" maxlength="100"` |
+| メールの `<input type="email">` | `name="email" maxlength="254"` |
+| 電話の `<input type="tel">` | `name="tel" maxlength="30"` |
+| 内容の `<textarea>` | `name="message" maxlength="4000"` |
 | 同意の `<input type="checkbox">` | `name="agree"` |
 
 ### ③ 送信ボタンの直前にステータス表示欄を追加 + ボタンに `data-submit`
@@ -112,6 +115,7 @@ DesignCode 生成版には `name` 属性が付きません。以下のように�
 ## 関連ファイル
 
 - `_partials/contact-form-gas.js` … GAS バックエンドの正本コード（GASエディタに貼る用）
+- `SECURITY_HEADERS.md` … 全ページ共通のセキュリティ用 3 行（再生成で消えるので入れ直す）
 - この手順書の最新の「動作版」は、`contact.html` を最後に修正したコミット
   （コミットメッセージに "contact form" を含むもの）を参照
 

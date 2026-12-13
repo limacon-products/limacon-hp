@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- セキュリティ: 読み込み先の制限 (CSP) / 参照元の送信範囲 / 他サイトの枠内表示の拒否。全ページ同一 (SECURITY_HEADERS.md) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com/react@18.3.1/ https://unpkg.com/react-dom@18.3.1/ https://www.googletagmanager.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.google-analytics.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.google.com https://*.google.co.jp; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://*.google.com https://script.googleusercontent.com; frame-src https://www.google.com https://recaptcha.google.com; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<script>if(self!==top){try{if(top.location.host!==location.host)throw 0}catch(e){document.documentElement.style.display='none';try{top.location=self.location.href}catch(_){}}}</script>
 <meta name="theme-color" content="#161009">
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-P3902WF81W"></script>
@@ -148,28 +152,28 @@
         <div class="lc-frow" style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
           <label style="display:flex;flex-direction:column;gap:10px">
             <span style="display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:700;color:#1a1712">お名前 <span style="font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--gold,#9a7536);background:rgba(154,117,54,.12);padding:2px 8px;border-radius:3px">必須</span></span>
-            <input type="text" name="name" placeholder="Your Name" style="width:100%;border:none;border-bottom:1px solid rgba(26,23,18,.22);background:transparent;padding:11px 2px;font-size:16px;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;transition:border-color .3s ease" style-focus="border-bottom-color:#9a7536">
+            <input type="text" name="name" maxlength="60" placeholder="Your Name" style="width:100%;border:none;border-bottom:1px solid rgba(26,23,18,.22);background:transparent;padding:11px 2px;font-size:16px;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;transition:border-color .3s ease" style-focus="border-bottom-color:#9a7536">
           </label>
           <label style="display:flex;flex-direction:column;gap:10px">
             <span style="display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:700;color:#1a1712">会社名 <span style="font-size:10px;font-weight:700;letter-spacing:.08em;color:#9a8f7e;background:rgba(26,23,18,.07);padding:2px 8px;border-radius:3px">任意</span></span>
-            <input type="text" name="company" placeholder="Company" style="width:100%;border:none;border-bottom:1px solid rgba(26,23,18,.22);background:transparent;padding:11px 2px;font-size:16px;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;transition:border-color .3s ease" style-focus="border-bottom-color:#9a7536">
+            <input type="text" name="company" maxlength="100" placeholder="Company" style="width:100%;border:none;border-bottom:1px solid rgba(26,23,18,.22);background:transparent;padding:11px 2px;font-size:16px;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;transition:border-color .3s ease" style-focus="border-bottom-color:#9a7536">
           </label>
         </div>
 
         <div class="lc-frow" style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
           <label style="display:flex;flex-direction:column;gap:10px">
             <span style="display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:700;color:#1a1712">メールアドレス <span style="font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--gold,#9a7536);background:rgba(154,117,54,.12);padding:2px 8px;border-radius:3px">必須</span></span>
-            <input type="email" name="email" placeholder="example@company.co.jp" style="width:100%;border:none;border-bottom:1px solid rgba(26,23,18,.22);background:transparent;padding:11px 2px;font-size:16px;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;transition:border-color .3s ease" style-focus="border-bottom-color:#9a7536">
+            <input type="email" name="email" maxlength="254" placeholder="example@company.co.jp" style="width:100%;border:none;border-bottom:1px solid rgba(26,23,18,.22);background:transparent;padding:11px 2px;font-size:16px;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;transition:border-color .3s ease" style-focus="border-bottom-color:#9a7536">
           </label>
           <label style="display:flex;flex-direction:column;gap:10px">
             <span style="display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:700;color:#1a1712">電話番号 <span style="font-size:10px;font-weight:700;letter-spacing:.08em;color:#9a8f7e;background:rgba(26,23,18,.07);padding:2px 8px;border-radius:3px">任意</span></span>
-            <input type="tel" name="tel" placeholder="03-1234-5678" style="width:100%;border:none;border-bottom:1px solid rgba(26,23,18,.22);background:transparent;padding:11px 2px;font-size:16px;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;transition:border-color .3s ease" style-focus="border-bottom-color:#9a7536">
+            <input type="tel" name="tel" maxlength="30" placeholder="03-1234-5678" style="width:100%;border:none;border-bottom:1px solid rgba(26,23,18,.22);background:transparent;padding:11px 2px;font-size:16px;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;transition:border-color .3s ease" style-focus="border-bottom-color:#9a7536">
           </label>
         </div>
 
         <label style="display:flex;flex-direction:column;gap:10px">
           <span style="display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:700;color:#1a1712">お問い合わせ内容 <span style="font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--gold,#9a7536);background:rgba(154,117,54,.12);padding:2px 8px;border-radius:3px">必須</span></span>
-          <textarea name="message" rows="5" placeholder="お問い合わせの詳細をご記入ください。" style="width:100%;border:1px solid rgba(26,23,18,.18);border-radius:4px;background:#faf9f6;padding:14px;font-size:15px;line-height:1.8;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;resize:vertical;transition:border-color .3s ease" style-focus="border-color:#9a7536"></textarea>
+          <textarea name="message" maxlength="4000" rows="5" placeholder="お問い合わせの詳細をご記入ください。" style="width:100%;border:1px solid rgba(26,23,18,.18);border-radius:4px;background:#faf9f6;padding:14px;font-size:15px;line-height:1.8;font-family:'Zen Kaku Gothic New',sans-serif;color:#1a1712;outline:none;resize:vertical;transition:border-color .3s ease" style-focus="border-color:#9a7536"></textarea>
         </label>
 
         <div style="background:#faf9f6;border:1px solid rgba(26,23,18,.1);border-radius:6px;padding:16px 18px;font-size:13px;line-height:1.85;color:#4a443b">※ 入力いただいた個人情報は、お問い合わせ対応にのみ利用いたします。詳細は<a href="privacypolicy.html" style="color:var(--gold,#9a7536);text-decoration:underline;text-underline-offset:2px">プライバシーポリシー</a>をご確認ください。</div>
